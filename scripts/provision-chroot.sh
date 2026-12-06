@@ -270,6 +270,14 @@ fi
 EOF
 chmod 755 /usr/local/sbin/fr24-power-buttons
 
+# --- 見張りとセキュリティ更新 (ファイル本体は scripts/rootfs/ からコピー済み) ---
+# 受信の見張り: readsb が動いているのに受信が止まったら再起動する (adsb-watchdog)
+# 本体の見張り: /etc/systemd/system.conf.d/10-hw-watchdog.conf (固まったら自動で再起動)
+systemctl enable adsb-watchdog.timer
+# Debian のセキュリティ更新を毎日自動で適用する。設定は /etc/apt/apt.conf.d/20auto-upgrades
+$APT install unattended-upgrades
+rm -f /etc/apt/apt.conf.d/20auto-upgrades.ucf-dist   # パッケージ既定の設定の写し (不要)
+
 # --- ロケールを事前生成 (初回起動を速くする) ---
 for l in $GEN_LOCALES; do
   sed -i "s/^# *\(${l//./\\.} \)/\1/" /etc/locale.gen
@@ -282,3 +290,4 @@ echo "provision: OK"
 echo "  readsb   : $(/usr/bin/readsb --version 2>&1 | head -1)"
 echo "  fr24feed : $(dpkg-query -W -f='${Version}' fr24feed)"
 echo "  services : $(systemctl is-enabled readsb lighttpd tar1090 fr24feed 2>&1 | tr '\n' ' ')"
+echo "  watchdog : $(systemctl is-enabled adsb-watchdog.timer 2>&1), unattended-upgrades $(dpkg-query -W -f='${Version}' unattended-upgrades)"

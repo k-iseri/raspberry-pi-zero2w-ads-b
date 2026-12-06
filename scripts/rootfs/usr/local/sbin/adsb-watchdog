@@ -1,0 +1,35 @@
+#!/bin/bash
+# 受信の見張り。adsb-watchdog.timer から 5 分おきに呼ばれる。
+# readsb が「動いているのに 1 通も受信しない」状態 (ドングルや USB の不調で起こる) が
+# STALL_MINUTES 分続いたら、readsb を再起動する。
+# readsb が落ちている場合は systemd が自分で起動し直すので、ここでは何もしない。
+#   止める: sudo systemctl disable --now adsb-watchdog.timer
+#   記録  : journalctl -t adsb-watchdog
+STALL_MINUTES=30
+[ -r /etc/default/adsb-watchdog ] && . /etc/default/adsb-watchdog
+[[ "$STALL_MINUTES" =~ ^[0-9]+$ ]] && [ "$STALL_MINUTES" -ge 1 ] || STALL_MINUTES=30
+
+STATE=/run/adsb-watchdog.state
+systemctl is-active -q readsb || { rm -f "$STATE"; exit 0; }
+
+# 時刻は起動直後に飛ぶことがある (Pi には時計用の電池が無い) ので、稼働秒数で数える
+now="$(cut -d. -f1 /proc/uptime)"
+cur="$(jq -r '.total.messages // empty' /run/readsb/stats.json 2>/dev/null)"
+[ -n "$cur" ] || cur="none"       # 統計が読めないのも「進んでいない」と数える
+
+prev="" since="$now"
+[ -r "$STATE" ] && read -r prev since < "$STATE"
+[[ "$since" =~ ^[0-9]+$ ]] && [ "$since" -le "$now" ] || { prev=""; since="$now"; }
+
+if [ "$cur" != "$prev" ]; then
+  echo "$cur $now" > "$STATE"
+  exit 0
+fi
+
+stalled=$(( (now - since) / 60 ))
+if [ "$stalled" -ge "$STALL_MINUTES" ]; then
+  logger -t adsb-watchdog "no new messages for ${stalled} min (count=$cur) -> restarting readsb"
+  systemctl restart readsb
+  echo "$cur $now" > "$STATE"      # 次の再起動は、さらに STALL_MINUTES 分たってから
+fi
+exit 0

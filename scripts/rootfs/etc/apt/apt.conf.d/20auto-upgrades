@@ -1,0 +1,3 @@
+// セキュリティ更新を毎日自動で適用する (unattended-upgrades)
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

@@ -94,9 +94,18 @@ sudo fr24-signup
 
 ## 4. 動作確認
 
+まとめて見るには次のコマンドを使います(sudo は不要)。FR24 との接続、受信メッセージ数と最大受信距離、各サービスの状態、温度、電圧低下の有無、メモリとスワップを一度に表示します。
+
+```sh
+adsb-status
+```
+
+個別に見る場合:
+
 ```sh
 fr24feed-status                 # FR24 との接続状況
 systemctl status readsb         # デコーダー
+viewadsb                        # 受信中の機体一覧をターミナルに表示 (q で終了)
 ```
 
 `fr24feed-status` で次のように出れば成功です。
@@ -221,7 +230,20 @@ sudo systemctl disable --now fr24feed     # 止める
 sudo systemctl enable --now fr24feed      # 再開
 ```
 
-## 6. 更新
+## 6. 見張りと自動更新
+
+無人で動かし続けるための仕組みが 3 つ入っています。どれも設定なしで動きます。
+
+| 仕組み | 動作 | 止め方 |
+|---|---|---|
+| 受信の見張り | readsb が動いているのに新しいメッセージが 30 分間 1 通も来なければ、readsb を再起動する(5 分おきに確認) | `sudo systemctl disable --now adsb-watchdog.timer` |
+| 本体の見張り | Pi 本体が固まって 15 秒応答しなければ、ハードウェアが自動で再起動する | `/etc/systemd/system.conf.d/10-hw-watchdog.conf` を消して再起動 |
+| 自動更新 | Debian のセキュリティ更新と安定版の更新を毎日自動で適用する。自動では再起動しない | `/etc/apt/apt.conf.d/20auto-upgrades` の 2 行を `"0"` にする |
+
+- 受信の見張りの分数は `/etc/default/adsb-watchdog` の `STALL_MINUTES` で変えられます。深夜に機体がまったく飛ばない地域では、何も問題がなくても再起動がかかることがあります(再起動しても数秒で受信に戻るので害はありません)。再起動の記録は `journalctl -t adsb-watchdog` か `adsb-status` で見られます。
+- 自動更新の対象は Debian 本体のパッケージだけです。Raspberry Pi 独自のもの(カーネル、ファームウェア、デスクトップ)は対象外なので、ときどき下の手動更新を行ってください。fr24feed は自前の仕組みで毎日更新を確認します。
+
+## 7. 更新
 
 ```sh
 sudo apt update && sudo apt full-upgrade      # OS と fr24feed

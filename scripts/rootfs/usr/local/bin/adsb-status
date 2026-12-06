@@ -1,0 +1,109 @@
+#!/bin/bash
+# ADS-B フィーダーの状態をまとめて表示する。sudo は不要。
+#   adsb-status
+export LC_ALL=C.UTF-8 PATH="$PATH:/usr/sbin:/sbin"
+
+h()   { printf '\n== %s ==\n' "$1"; }
+# 見出しを表示幅 20 桁にそろえる (日本語は 1 文字 2 桁)
+row() {
+  local l="$1" wide pad
+  wide="${l//[ -~]/}"
+  pad=$(( 20 - ${#l} - ${#wide} )); [ "$pad" -lt 1 ] && pad=1
+  printf '  %s%*s%s\n' "$l" "$pad" "" "$2"
+}
+kv()  { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n 1; }
+
+# ---------- Flightradar24 ----------
+h "Flightradar24"
+MON=/dev/shm/decoder.txt
+if ! systemctl is-active -q fr24feed; then
+  if grep -qs '^fr24key=""' /etc/fr24feed.ini; then
+    row "状態" "停止中 (共有キー未設定: sudo fr24-signup または sudo fr24-set-key <キー>)"
+  else
+    row "状態" "停止中 (sudo systemctl enable --now fr24feed で開始)"
+  fi
+else
+  st="$(kv feed_status "$MON")"
+  row "FR24 との接続" "${st:-不明}"
+  row "レーダーコード" "$(kv feed_alias "$MON")"
+  row "追跡中の機体" "$(kv feed_num_ac_tracked "$MON")"
+  if [ "$(kv rx_connected "$MON")" = 1 ]; then
+    row "受信機 (readsb)" "接続中  累計 $(kv num_messages "$MON") メッセージ"
+  else
+    row "受信機 (readsb)" "未接続"
+  fi
+fi
+
+# ---------- readsb ----------
+h "受信 (readsb)"
+STATS=/run/readsb/stats.json
+if [ -r "$STATS" ] && command -v jq >/dev/null; then
+  out="$(jq -r '
+    def km: if . == null then "-" else (. / 1000 | floor | tostring) + " km" end;
+    "メッセージ数\t直近1分 \(.last1min.messages // "-") / 直近15分 \(.last15min.messages // "-") / 累計 \(.total.messages // "-")",
+    "機体数\t位置あり \(.aircraft_with_pos // "-") / 位置なし \(.aircraft_without_pos // "-")",
+    "最大受信距離\t直近15分 \(.last15min.max_distance | km) / 累計 \(.total.max_distance | km)",
+    "信号 / ノイズ\t\(.last15min.local.signal // "-") dBFS / \(.last15min.local.noise // "-") dBFS (直近15分)",
+    "強すぎる信号\t\(.last15min.local.strong_signals // "-") 件 (直近15分。多いならゲインを下げる)",
+    "ゲイン\t\(.gain_db // "-") dB"
+  ' "$STATS" 2>/dev/null)"
+  if [ -n "$out" ]; then
+    while IFS=$'\t' read -r k v; do row "$k" "$v"; done <<<"$out"
+  else
+    row "統計" "読み取れません ($STATS)"
+  fi
+else
+  row "統計" "まだありません (readsb が起動して 1 分ほどで出ます)"
+fi
+
+# ---------- サービス ----------
+h "サービス"
+for s in readsb fr24feed tar1090 lighttpd; do
+  a="$(systemctl is-active "$s" 2>/dev/null)"
+  n="$(systemctl show -p NRestarts --value "$s" 2>/dev/null)"
+  t="$(systemctl show -p ActiveEnterTimestamp --value "$s" 2>/dev/null)"
+  row "$s" "$a  (自動再起動 ${n:-0} 回${t:+、起動 $t})"
+done
+wd="$(systemctl is-active adsb-watchdog.timer 2>/dev/null)"
+wn="$(journalctl -b -t adsb-watchdog --no-pager -o cat 2>/dev/null | grep -c 'restarting readsb')"
+row "受信の見張り" "$wd  (今回の起動以降に readsb を再起動 ${wn:-0} 回)"
+if grep -qs '^FR24_POWER_BUTTONS=1' /etc/default/fr24-power-buttons; then
+  row "電源ボタン" "有効 (:8754 の Terminate で停止 / Restart で再起動)"
+else
+  row "電源ボタン" "無効"
+fi
+
+# ---------- 本体 ----------
+h "本体"
+row "稼働時間" "$(uptime | sed -E 's/^ *[0-9:]+ up +//; s/, +[0-9]+ users?//; s/ +load average:/ 負荷/')"
+if command -v vcgencmd >/dev/null; then
+  row "温度" "$(vcgencmd measure_temp 2>/dev/null | sed "s/temp=//; s/'C/ ℃/")"
+  thr="$(vcgencmd get_throttled 2>/dev/null | sed 's/.*=//')"
+  if [[ "$thr" =~ ^0x[0-9a-fA-F]+$ ]]; then
+    v=$((thr)); msg=""
+    (( v & 0x1 ))     && msg+=" 電圧低下(現在)"
+    (( v & 0x2 ))     && msg+=" 周波数制限(現在)"
+    (( v & 0x4 ))     && msg+=" 速度制限(現在)"
+    (( v & 0x8 ))     && msg+=" 温度制限(現在)"
+    (( v & 0x10000 )) && msg+=" 電圧低下(起動後に発生)"
+    (( v & 0x20000 )) && msg+=" 周波数制限(起動後に発生)"
+    (( v & 0x40000 )) && msg+=" 速度制限(起動後に発生)"
+    (( v & 0x80000 )) && msg+=" 温度制限(起動後に発生)"
+    row "電源・速度制限" "${msg:- 問題なし} ($thr)"
+  fi
+fi
+read -r _ mt mu _ _ _ ma < <(free -m | sed -n 2p)
+read -r _ swt swu _ < <(free -m | sed -n 3p)
+row "メモリ" "使用 ${mu} MB / 利用可能 ${ma} MB / 合計 ${mt} MB"
+row "スワップ" "使用 ${swu} MB / 合計 ${swt} MB"
+if [ -r /sys/block/zram0/mm_stat ]; then
+  read -r zo zc _ < /sys/block/zram0/mm_stat
+  bd=0; [ -r /sys/block/zram0/bd_stat ] && read -r bd _ < /sys/block/zram0/bd_stat
+  row "  うち圧縮メモリ" "$((zo / 1048576)) MB を $((zc / 1048576)) MB に圧縮、microSD へ書き出し $((bd * 4 / 1024)) MB"
+fi
+row "ディスク (/)" "$(df -h / | awk 'NR==2{print $3" 使用 / "$2" ("$5")"}')"
+ip4="$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | paste -sd' ' -)"
+sig="$(iw dev wlan0 link 2>/dev/null | awk '/signal:/{print $2" dBm"}')"
+row "ネットワーク" "${ip4:-未接続}${sig:+  (Wi-Fi 信号 $sig)}"
+row "時刻同期" "$(timedatectl show -p NTPSynchronized --value 2>/dev/null | sed 's/yes/済み/; s/no/未同期/')"
+echo

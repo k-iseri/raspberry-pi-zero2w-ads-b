@@ -1,0 +1,3 @@
+# 受信の見張り (adsb-watchdog) の設定
+# 新しいメッセージが 1 通も来ない状態がこの分数続いたら、readsb を再起動する
+STALL_MINUTES=30

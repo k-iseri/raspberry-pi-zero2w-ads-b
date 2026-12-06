@@ -63,6 +63,11 @@ RESOLV="$ROOT/etc/resolv.conf"
 mv "$RESOLV" "$RESOLV.orig" 2>/dev/null || true
 cp /etc/resolv.conf "$RESOLV"
 
+# scripts/rootfs/ 以下のファイルを、そのままの配置でイメージにコピーする
+echo ">> rootfs ファイルをコピー"
+cp -r --no-preserve=mode,ownership /scripts/rootfs/. "$ROOT/"
+(cd /scripts/rootfs && find usr/local/bin usr/local/sbin -type f 2>/dev/null) | while read -r f; do chmod 755 "$ROOT/$f"; done
+
 echo ">> chroot でプロビジョニング"
 install -m 755 /scripts/provision-chroot.sh "$ROOT/tmp/provision.sh"
 chroot "$ROOT" /usr/bin/env -i \

@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart readsb when it stops receiving messages
+After=readsb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/adsb-watchdog
