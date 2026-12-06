@@ -190,6 +190,28 @@ sudo systemctl restart fr24feed
 | ホスト名・自動ログイン・言語・キーボード | メニュー →「設定」→「Raspberry Pi の設定」、または `sudo raspi-config` |
 | パスワード | `passwd` |
 
+### 状態ページのボタンで Pi をシャットダウン・再起動する
+
+`http://adsb-pi.local:8754` のボタンを、Pi 本体の電源操作として使えます。Zero 2 W には電源ボタンが無いので、電源を抜く前にブラウザから安全に止められます。
+
+| ボタン | 有効のとき | 無効のとき |
+|---|---|---|
+| Terminate software | Pi をシャットダウン | fr24feed だけ再起動 |
+| Restart software | Pi を再起動 | fr24feed だけ再起動 |
+
+初期値は `config.env` の `FR24_POWER_BUTTONS`(1 で有効)で決まります。あとから Pi 上で切り替えられます。
+
+```sh
+sudo fr24-power-buttons on        # 有効にする
+sudo fr24-power-buttons off       # 無効にする
+fr24-power-buttons status         # 今の設定を見る
+```
+
+- シャットダウンしたあとは、緑の LED の点滅が止まって消えてから電源を抜きます。再開するには電源を入れ直します。
+- 状態ページにはパスワードがありません。有効にすると、同じネットワークにいる人は誰でも Pi を止められます。
+- `sudo systemctl restart fr24feed`、`sudo fr24-set-key`、fr24feed の自動更新、fr24feed の異常終了では、Pi は止まりません。
+- 有効のときに fr24feed を `kill` や `pkill` で終了させると、Terminate と同じ扱いになって Pi がシャットダウンします。fr24feed だけを再起動したいときは `sudo systemctl restart fr24feed` を使ってください。
+
 ### フィードを止める・再開する
 
 ```sh

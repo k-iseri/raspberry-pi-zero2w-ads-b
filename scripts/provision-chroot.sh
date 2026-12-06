@@ -201,6 +201,70 @@ exec /usr/local/sbin/fr24-set-key "$key"
 EOF
 chmod 755 /usr/local/sbin/fr24-signup
 
+# --- 状態ページのボタンで Pi の電源を操作する ---
+# http://<host>:8754 の Terminate software -> シャットダウン、Restart software -> 再起動。
+# 初期状態は無効。有効・無効は sudo fr24-power-buttons on|off (flash.sh が config.env の
+# FR24_POWER_BUTTONS に従って初回起動時に設定する)。
+cat > /usr/local/sbin/fr24-power-hook <<'EOF'
+#!/bin/bash
+# fr24feed.service の ExecStopPost から呼ばれる。状態ページ (http://<host>:8754) のボタンで
+# fr24feed が自分から終了したときだけ、Pi 本体の電源操作に変換する。
+#   Terminate software -> シャットダウン      Restart software -> 再起動
+# 有効・無効: sudo fr24-power-buttons on|off   (設定は /etc/default/fr24-power-buttons)
+FR24_POWER_BUTTONS=0
+[ -r /etc/default/fr24-power-buttons ] && . /etc/default/fr24-power-buttons
+[ "$FR24_POWER_BUTTONS" = 1 ] || exit 0
+
+# systemctl stop / restart (fr24-set-key、fr24feed の自動更新、OS のシャットダウンなど) では
+# 何もしない。そのときは systemd に fr24feed.service のジョブがあり、ボタンで自分から
+# 終了したときは無い。
+systemctl list-jobs --no-legend 2>/dev/null | grep -q 'fr24feed\.service' && exit 0
+case "$(systemctl is-system-running 2>/dev/null)" in stopping) exit 0 ;; esac
+# 異常終了 (クラッシュ、シグナル) は対象外。これまでどおり systemd が起動し直す
+[ "${SERVICE_RESULT:-}" = success ] && [ "${EXIT_CODE:-}" = exited ] || exit 0
+
+# fr24feed は終了時の最終行に、Terminate なら "Terminated successfully"、
+# Restart なら "Terminated successfully, restarting" を出す
+journalctl --sync 2>/dev/null
+last="$(journalctl -o cat --no-pager -n 20 _SYSTEMD_INVOCATION_ID="${INVOCATION_ID:-none}" 2>/dev/null | tr -d '\r' | grep 'Terminated successfully' | tail -n 1)"
+run="${FR24_POWER_TEST_CMD:-systemctl --no-block}"   # FR24_POWER_TEST_CMD は試験用
+case "$last" in
+  *"Terminated successfully, restarting"*)
+    logger -t fr24-power-hook "Restart software が押されました -> 再起動します"
+    $run reboot ;;
+  *"Terminated successfully")
+    logger -t fr24-power-hook "Terminate software が押されました -> シャットダウンします"
+    $run poweroff ;;
+esac
+exit 0
+EOF
+chmod 755 /usr/local/sbin/fr24-power-hook
+
+install -d /etc/systemd/system/fr24feed.service.d
+cat > /etc/systemd/system/fr24feed.service.d/power-buttons.conf <<'EOF'
+[Service]
+ExecStopPost=+/usr/local/sbin/fr24-power-hook
+EOF
+echo 'FR24_POWER_BUTTONS=0' > /etc/default/fr24-power-buttons
+
+cat > /usr/local/sbin/fr24-power-buttons <<'EOF'
+#!/bin/bash
+# 状態ページ (:8754) のボタンで Pi の電源を操作する機能の切り替え
+f=/etc/default/fr24-power-buttons
+case "${1:-status}" in
+  on)  echo 'FR24_POWER_BUTTONS=1' > "$f" || exit 1 ;;
+  off) echo 'FR24_POWER_BUTTONS=0' > "$f" || exit 1 ;;
+  status) ;;
+  *) echo "usage: sudo fr24-power-buttons on|off|status" >&2; exit 1 ;;
+esac
+if grep -qs '^FR24_POWER_BUTTONS=1' "$f"; then
+  echo "有効: Terminate software -> シャットダウン / Restart software -> 再起動"
+else
+  echo "無効: どちらのボタンも fr24feed だけを再起動します"
+fi
+EOF
+chmod 755 /usr/local/sbin/fr24-power-buttons
+
 # --- ロケールを事前生成 (初回起動を速くする) ---
 for l in $GEN_LOCALES; do
   sed -i "s/^# *\(${l//./\\.} \)/\1/" /etc/locale.gen
