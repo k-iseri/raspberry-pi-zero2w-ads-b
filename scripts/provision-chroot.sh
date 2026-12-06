@@ -122,8 +122,8 @@ systemctl disable fr24uat-feed 2>/dev/null || true
 
 # fr24feed.ini を「readsb の Beast 出力を読む」既知の正しい内容で書き直し、サービスを有効化する。
 #   sudo fr24-set-key <共有キー>   キーを指定して設定
-#   sudo fr24-set-key              今 ini に入っているキーを維持 (fr24feed --signup の直後に使う。
-#                                  signup ウィザードが受信機設定を書き換えても元に戻せる)
+#   sudo fr24-set-key              今 ini に入っているキーを維持し、受信機まわりの設定だけ正しい内容に戻す
+#   新規登録は fr24-signup を使う (fr24feed --signup を直接実行すると SSL connect error になる)
 cat > /usr/local/sbin/fr24-set-key <<'EOF'
 #!/bin/bash
 set -euo pipefail
@@ -131,7 +131,7 @@ f=/etc/fr24feed.ini
 key="${1:-$(tr -d '\r' < "$f" 2>/dev/null | sed -n 's/^fr24key="\{0,1\}\([A-Za-z0-9]*\).*/\1/p' | head -1)}"
 if [ "${1:-}" = "-h" ] || ! [[ "$key" =~ ^[A-Za-z0-9]+$ ]]; then
   echo "usage: sudo fr24-set-key [FR24 sharing key]" >&2
-  echo "  共有キーが未設定です。先に sudo fr24feed --signup で取得するか、キーを引数で渡してください。" >&2
+  echo "  共有キーが未設定です。先に sudo fr24-signup で取得するか、キーを引数で渡してください。" >&2
   exit 1
 fi
 cat > "$f" <<INI
@@ -150,6 +150,56 @@ systemctl restart fr24feed 2>/dev/null || true
 echo "fr24feed を設定しました (key: ${key:0:4}...)。状態確認: fr24feed-status / http://localhost:8754"
 EOF
 chmod 755 /usr/local/sbin/fr24-set-key
+
+# FR24 への新規登録: sudo fr24-signup
+# /etc/fr24feed.ini に host= の行があると、登録ウィザードが FR24 のサーバーではなく
+# そこ (readsb の 127.0.0.1:30005) へ HTTPS 接続しようとして "SSL connect error" になる。
+# そのため host= の無い一時ファイルで登録し、発行されたキーだけを fr24-set-key で反映する。
+cat > /usr/local/sbin/fr24-signup <<'EOF'
+#!/bin/bash
+set -uo pipefail
+[ "$(id -u)" = 0 ] || { echo "sudo fr24-signup で実行してください" >&2; exit 1; }
+FR24FEED="${FR24FEED:-fr24feed}"
+NEW="$(mktemp /tmp/fr24-signup.XXXXXX)"
+rm -f "$NEW"
+trap 'rm -f "$NEW"' EXIT
+
+cat <<'MSG'
+
+Flightradar24 に登録します。質問には次のように答えてください (詳細は README)。
+
+  Step 1.1  メールアドレス      FR24 アカウントのアドレス
+  Step 1.2  共有キー            新規なら何も入れず Enter
+  Step 1.3  MLAT                no
+  Step 3.A/B/C  アンテナ位置    緯度、経度、海抜高度 (フィート = m × 3.281)
+  autoconfig                    no
+  Step 4.1  受信機              ModeS Beast
+  Step 4.2  接続方法            Network connection
+  Step 4.3A/B  ホストとポート   127.0.0.1 と 30005
+  Step 5.x  追加のデータ出力    no
+
+"Saving settings" のあと画面が止まったままになったら、Ctrl-C を 1 回押してください。
+
+MSG
+
+systemctl stop fr24feed 2>/dev/null || true
+trap ':' INT          # Ctrl-C はウィザードだけを止め、このスクリプトは続ける
+"$FR24FEED" --signup --adsb --config-file="$NEW"
+trap - INT
+echo
+
+key=""
+[ -f "$NEW" ] && key="$(tr -d '\r' < "$NEW" | sed -n 's/^fr24key="\([0-9A-Za-z]\{1,\}\)".*/\1/p' | head -n 1)"
+if [ -z "$key" ]; then
+  echo "共有キーは発行されませんでした。何も変更していません。もう一度 sudo fr24-signup を実行してください。" >&2
+  exit 1
+fi
+echo "共有キーが発行されました: $key"
+echo "(作り直すときのために、Mac 側の config.env の FR24_KEY にも控えておいてください)"
+rm -f "$NEW"
+exec /usr/local/sbin/fr24-set-key "$key"
+EOF
+chmod 755 /usr/local/sbin/fr24-signup
 
 # --- ロケールを事前生成 (初回起動を速くする) ---
 for l in $GEN_LOCALES; do

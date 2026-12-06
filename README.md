@@ -64,10 +64,10 @@ ssh pi@adsb-pi.local        # pi は PI_USER
 - 緯度経度: Google マップで地点を右クリックすると表示されます(例: `35.6812, 139.7671`)。
 - 高度: 地面の標高 + アンテナの設置高さ。フィート = メートル × 3.281(例: 40m → 131ft)。国土地理院の地理院地図で標高を調べられます。
 
-Pi 上でサインアップを実行します。
+Pi 上で登録用のコマンドを実行します。
 
 ```sh
-sudo fr24feed --signup
+sudo fr24-signup
 ```
 
 | 質問 | 答え |
@@ -76,16 +76,17 @@ sudo fr24feed --signup
 | Step 1.2 共有キー | 新規なら空のまま Enter |
 | Step 1.3 MLAT に参加するか | `no`(この構成では MLAT を使いません) |
 | Step 3.A / 3.B / 3.C | 緯度 / 経度 / 高度(フィート) |
+| autoconfig を使うか | `no` |
 | Step 4.1 受信機の種類 | ModeS Beast を選ぶ |
 | Step 4.2 接続方法 | Network を選ぶ |
 | Step 4.3A / 4.3B | `127.0.0.1` / `30005` |
 | Step 5.x RAW / Basestation フィード | すべて `no` |
 
-Step 4 以降は答えを間違えても構いません。最後に次のコマンドを実行すると、取得したキーを残したまま受信機まわりを正しい設定に書き直し、サービスを有効化します。
+- **「Saving settings」のあと画面が止まったままになったら、Ctrl-C を 1 回押します。** 発行されたキーが `/etc/fr24feed.ini` に書き込まれ、fr24feed が起動します。
+- Step 4 以降は答えを間違えても構いません。受信機まわりの設定は、ウィザードの答えではなく、あらかじめ入っている正しい内容が使われます。
+- 途中でやり直したいときは Ctrl-C で抜けて、もう一度 `sudo fr24-signup` を実行します。
 
-```sh
-sudo fr24-set-key
-```
+> **`sudo fr24feed --signup` を直接実行しないでください。** 標高を入力したあとで「SSL connect error」になります。`/etc/fr24feed.ini` に `host="127.0.0.1:30005"`(readsb の出力先)の行があると、ウィザードが FR24 のサーバーではなくそこへ接続しようとするためです。`fr24-signup` は `host=` の無い一時ファイルで登録し、発行されたキーだけを本来の設定に書き写します。
 
 共有キーは `/etc/fr24feed.ini` の `fr24key` に入り、登録メールアドレスにも届きます。**作り直すときに必要なので控えておき、`config.env` の `FR24_KEY` にも書いておいてください。**
 
@@ -139,9 +140,7 @@ sudo readsb-set-location 35.6812 139.7671     # 緯度 経度
 - 引っ越しなどで別の場所に置く: 同じメールアドレスでサインアップをやり直します。
 
   ```sh
-  sudo systemctl stop fr24feed
-  sudo fr24feed --signup        # Step 1.2 で今の共有キーを入力すると既存の登録を引き継ぎます
-  sudo fr24-set-key
+  sudo fr24-signup        # Step 1.2 で今の共有キーを入力すると既存の登録を引き継ぎます
   ```
 
 ### FR24 共有キー

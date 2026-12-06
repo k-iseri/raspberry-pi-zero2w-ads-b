@@ -185,4 +185,4 @@ echo ">> 初回起動設定を書き込みました: $BOOT_MNT/user-data, networ
 diskutil eject "/dev/$DISK"
 echo
 echo "完了。microSD を Pi Zero 2 W に挿して起動してください (初回起動は数分かかります)。"
-[ -n "$FR24_KEY" ] || echo "FR24 共有キー未設定: 起動後に Pi 上で  sudo fr24feed --signup  →  sudo fr24-set-key <キー>"
+[ -n "$FR24_KEY" ] || echo "FR24 共有キー未設定: 起動後に Pi 上で  sudo fr24-signup"
