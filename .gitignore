@@ -1,0 +1,8 @@
+# 秘密情報 (パスワード・Wi-Fi・FR24 キー)
+config.env
+
+# ダウンロードしたベースイメージと生成物
+cache/
+out/
+
+.DS_Store
