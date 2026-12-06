@@ -85,7 +85,8 @@ if [ "$CONFIG_ONLY" = 0 ]; then
 
   # 検証。書き込み直後に macOS が boot 領域 (FAT) を自動マウントして .fseventsd 等を
   # 作るので全体のバイト照合はできない。macOS が触れない領域 (先頭と rootfs) は
-  # バイト照合し、boot 領域はファイル単位で照合する。
+  # バイト照合し、boot 領域はファイル単位で照合する。user-data と network-config は
+  # このスクリプトが書き換えるファイルなので照合から外す (--verify-only でも通るように)。
   echo ">> 検証中: パーティション表と rootfs (バイト照合)"
   sudo /bin/bash -c '
     cmp -n "$1" "$3" "$4" && cmp -n "$(($5 - $2))" "$3" "$4" "$2" "$2"
@@ -100,7 +101,7 @@ if [ "$CONFIG_ONLY" = 0 ]; then
   IMG_DEV="$(plutil -extract system-entities.0.dev-entry raw - <<<"$ATTACH" | sed 's/s[0-9]*$//')"
   IMG_BOOT="$(plutil -convert json -o - - <<<"$ATTACH" | /usr/bin/python3 -I -c 'import json,sys; print(next((e["mount-point"] for e in json.load(sys.stdin)["system-entities"] if "mount-point" in e), ""))')"
   RC=0
-  [ -n "$IMG_BOOT" ] && diff -rq -x '.fseventsd' -x '.Spotlight-V100' -x '.Trashes' -x '._*' "$IMG_BOOT" "$CARD_BOOT" || RC=1
+  [ -n "$IMG_BOOT" ] && diff -rq -x '.fseventsd' -x '.Spotlight-V100' -x '.Trashes' -x '._*' -x user-data -x network-config "$IMG_BOOT" "$CARD_BOOT" || RC=1
   hdiutil detach "$IMG_DEV" >/dev/null 2>&1 || true
   [ "$RC" = 0 ] || die "boot 領域の内容がイメージと一致しません"
   echo ">> 検証 OK"
@@ -128,6 +129,8 @@ pw_hash() {
 }
 HASH="$(pw_hash)"
 [[ "$HASH" == '$6$'* ]] || die "パスワードのハッシュ化に失敗しました (openssl も docker も使えません)"
+
+SCRUB_CMD="cd /boot/firmware && echo '#cloud-config' > user-data && echo '# applied and removed at first boot' >> user-data && echo '{}' >> user-data && echo '# applied and removed at first boot' > network-config && sync"
 
 yq() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"; }   # YAML の二重引用符文字列
 
@@ -164,7 +167,9 @@ yq() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   [ -n "$RECEIVER_LAT" ] && [ -n "$RECEIVER_LON" ] && echo "- [ readsb-set-location, $(yq "$RECEIVER_LAT"), $(yq "$RECEIVER_LON") ]"
   if [ "$FR24_POWER_BUTTONS" = 1 ]; then echo "- [ fr24-power-buttons, 'on' ]"; else echo "- [ fr24-power-buttons, 'off' ]"; fi
   [ -n "$FR24_KEY" ] && echo "- [ fr24-set-key, $(yq "$FR24_KEY") ]"
-  true
+  # 最後に、boot 領域 (FAT で誰でも読める) に残るパスワードのハッシュ・Wi-Fi パスワード・
+  # FR24 共有キーを消す。中身は初回起動で適用済みなので、コメントだけのファイルに置き換える。
+  echo "- [ sh, -c, $(yq "$SCRUB_CMD") ]"
 } > "$BOOT_MNT/user-data"
 
 {
@@ -177,8 +182,12 @@ yq() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
     echo "      optional: true"
     echo "      regulatory-domain: $(yq "$WIFI_COUNTRY")"
     echo "      access-points:"
-    echo "        $(yq "$WIFI_SSID"):"
-    echo "          password: $(yq "$WIFI_PASSWORD")"
+    if [ -n "$WIFI_PASSWORD" ]; then
+      echo "        $(yq "$WIFI_SSID"):"
+      echo "          password: $(yq "$WIFI_PASSWORD")"
+    else
+      echo "        $(yq "$WIFI_SSID"): {}"     # パスワード無しのネットワーク
+    fi
   fi
 } > "$BOOT_MNT/network-config"
 

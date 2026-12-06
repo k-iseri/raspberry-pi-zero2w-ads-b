@@ -41,6 +41,8 @@ cp config.env.example config.env   # 設定を書く(下の表)
 
 書き込み済みのカードの設定だけ直したいときは、**一度も起動していないカードに限り** `./flash.sh --config-only disk4` で上書きできます(設定は初回起動時に一度だけ適用されます)。
 
+設定は boot 領域(Mac からも読める FAT 領域)の `user-data` と `network-config` に書かれます。パスワードのハッシュ、Wi-Fi パスワード、FR24 共有キーを含むので、**初回起動の最後に Pi が自動で中身を消します。**
+
 ## 2. 初回起動
 
 1. microSD を挿し、RTL-SDR ドングルを USB(OTG アダプタ経由)に接続して電源を入れます。
@@ -204,7 +206,7 @@ sudo systemctl restart fr24feed
 ```sh
 sudo fr24-power-buttons on        # 有効にする
 sudo fr24-power-buttons off       # 無効にする
-fr24-power-buttons status         # 今の設定を見る
+sudo fr24-power-buttons status    # 今の設定を見る
 ```
 
 - シャットダウンしたあとは、緑の LED の点滅が止まって消えてから電源を抜きます。再開するには電源を入れ直します。
@@ -232,6 +234,9 @@ sudo bash -c "$(wget -O - https://github.com/wiedehopf/adsb-scripts/raw/master/r
 ```
 
 ## 補足
+
+- **readsb のポート**: 30001〜30005 と 30104 は Pi の中(127.0.0.1)だけで待ち受けます。LAN に開けると、入力ポートに偽の機体データを流し込まれて FR24 に送られてしまうためです。別の PC から Beast 出力(30005)を読みたい場合は、`/etc/default/readsb` の `--net-bind-address 127.0.0.1` を消して `sudo systemctl restart readsb` を実行します。
+- **状態ページ(`:8754`)**: 認証がなく、共有キーの表示、設定変更、電源操作ができます。fr24feed の仕様なので、信頼できる LAN の中だけで使ってください。
 
 - **メモリ**: Zero 2 W は 512MB です。フィード自体は軽いですが、デスクトップでブラウザを開くと重くなります。地図は Mac など別の端末のブラウザから見るほうが快適です。
 - **MLAT**: FR24 の MLAT は無効にしています(readsb 経由の構成では使えないため)。

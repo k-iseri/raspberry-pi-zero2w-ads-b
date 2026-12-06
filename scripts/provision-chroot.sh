@@ -50,6 +50,11 @@ make -C "$SRC" -j"$(nproc)" RTLSDR=yes OPTIMIZE="$READSB_CFLAGS"
 install -m 755 "$SRC/readsb" "$SRC/viewadsb" /usr/bin/
 install -m 644 "$SRC/debian/readsb.service" /lib/systemd/system/readsb.service
 install -m 644 "$SRC/debian/readsb.default" /etc/default/readsb
+# readsb のポート (30001-30005, 30104) は Pi の中だけで待ち受ける。LAN に開けたままだと、
+# 入力ポートに偽の機体データを流し込まれ、それが FR24 に送られてしまう。
+# fr24feed は 127.0.0.1:30005、tar1090 は /run/readsb のファイルを読むので影響しない。
+sed -i 's/^NET_OPTIONS="--net /NET_OPTIONS="--net --net-bind-address 127.0.0.1 /' /etc/default/readsb
+grep -q -- '--net-bind-address 127.0.0.1' /etc/default/readsb
 make -C "$SRC" clean >/dev/null
 
 if ! id -u readsb >/dev/null 2>&1; then
