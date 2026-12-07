@@ -272,7 +272,8 @@ chmod 755 /usr/local/sbin/fr24-power-buttons
 
 # --- 見張りとセキュリティ更新 (ファイル本体は scripts/rootfs/ からコピー済み) ---
 # 受信の見張り: readsb が動いているのに受信が止まったら再起動する (adsb-watchdog)
-# 本体の見張り: /etc/systemd/system.conf.d/10-hw-watchdog.conf (固まったら自動で再起動)
+# (本体が固まったときの自動再起動は Raspberry Pi OS 標準の
+#  /usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf が 1 分で有効にしているので、足さない)
 systemctl enable adsb-watchdog.timer
 # Debian のセキュリティ更新を毎日自動で適用する。設定は /etc/apt/apt.conf.d/20auto-upgrades
 $APT install unattended-upgrades

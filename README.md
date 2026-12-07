@@ -232,12 +232,12 @@ sudo systemctl enable --now fr24feed      # 再開
 
 ## 6. 見張りと自動更新
 
-無人で動かし続けるための仕組みが 3 つ入っています。どれも設定なしで動きます。
+無人で動かし続けるための仕組みが 3 つあります。どれも設定なしで動きます。
 
 | 仕組み | 動作 | 止め方 |
 |---|---|---|
 | 受信の見張り | readsb が動いているのに新しいメッセージが 30 分間 1 通も来なければ、readsb を再起動する(5 分おきに確認) | `sudo systemctl disable --now adsb-watchdog.timer` |
-| 本体の見張り | Pi 本体が固まって 15 秒応答しなければ、ハードウェアが自動で再起動する | `/etc/systemd/system.conf.d/10-hw-watchdog.conf` を消して再起動 |
+| 本体の見張り | Pi 本体が固まって 1 分応答しなければ、ハードウェアが自動で再起動する。Raspberry Pi OS に標準で入っている仕組みで、このイメージで足したものではない | `/etc/systemd/system.conf.d/` に `RuntimeWatchdogSec=off` を書いたファイル(名前は `50-` 以降で始める)を置いて再起動 |
 | 自動更新 | Debian のセキュリティ更新と安定版の更新を毎日自動で適用する。自動では再起動しない | `/etc/apt/apt.conf.d/20auto-upgrades` の 2 行を `"0"` にする |
 
 - 受信の見張りの分数は `/etc/default/adsb-watchdog` の `STALL_MINUTES` で変えられます。深夜に機体がまったく飛ばない地域では、何も問題がなくても再起動がかかることがあります(再起動しても数秒で受信に戻るので害はありません)。再起動の記録は `journalctl -t adsb-watchdog` か `adsb-status` で見られます。
