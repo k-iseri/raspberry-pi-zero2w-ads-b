@@ -270,6 +270,11 @@ fi
 EOF
 chmod 755 /usr/local/sbin/fr24-power-buttons
 
+# Restart software 用の見張り (ファイル本体は scripts/rootfs/ からコピー済み)。
+# Restart では fr24feed のプロセスが終了せず、上の ExecStopPost では検知できないため、
+# ログの "Terminated successfully, restarting" を見張って再起動する。
+systemctl enable fr24-restart-watch.service
+
 # --- 見張りとセキュリティ更新 (ファイル本体は scripts/rootfs/ からコピー済み) ---
 # 受信の見張り: readsb が動いているのに受信が止まったら再起動する (adsb-watchdog)
 # (本体が固まったときの自動再起動は Raspberry Pi OS 標準の

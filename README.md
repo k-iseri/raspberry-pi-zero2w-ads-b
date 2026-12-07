@@ -221,6 +221,7 @@ sudo fr24-power-buttons status    # 今の設定を見る
 - シャットダウンしたあとは、緑の LED の点滅が止まって消えてから電源を抜きます。再開するには電源を入れ直します。
 - 状態ページにはパスワードがありません。有効にすると、同じネットワークにいる人は誰でも Pi を止められます。
 - `sudo systemctl restart fr24feed`、`sudo fr24-set-key`、fr24feed の自動更新、fr24feed の異常終了では、Pi は止まりません。
+- 有効のときに、状態ページの Settings で設定を保存して fr24feed が再起動する場合も、Restart software と同じ扱いになって Pi が再起動します。
 - 有効のときに fr24feed を `kill` や `pkill` で終了させると、Terminate と同じ扱いになって Pi がシャットダウンします。fr24feed だけを再起動したいときは `sudo systemctl restart fr24feed` を使ってください。
 
 ### フィードを止める・再開する

@@ -1,0 +1,21 @@
+#!/bin/bash
+# 状態ページ (http://<host>:8754) の "Restart software" を Pi 本体の再起動に変換する。
+# fr24-restart-watch.service として常駐する。
+#
+# Restart software を押すと、fr24feed は "Terminated successfully, restarting" と出して、
+# プロセスを終了せずに自分の中で再起動する。プロセスが終了しないので、fr24feed.service の
+# ExecStopPost (fr24-power-hook。Terminate software 用) では検知できない。そのためログを見張る。
+# この行は systemctl stop / restart や kill では出ない (そのときは "Terminated successfully")。
+#   有効・無効: sudo fr24-power-buttons on|off   (/etc/default/fr24-power-buttons)
+journalctl -u fr24feed -f -n 0 -o cat --no-pager | while IFS= read -r line; do
+  case "$line" in
+    *"Terminated successfully, restarting"*)
+      FR24_POWER_BUTTONS=0
+      [ -r /etc/default/fr24-power-buttons ] && . /etc/default/fr24-power-buttons
+      [ "$FR24_POWER_BUTTONS" = 1 ] || continue
+      case "$(systemctl is-system-running 2>/dev/null)" in stopping) continue ;; esac
+      logger -t fr24-power-hook "Restart software が押されました -> 再起動します"
+      ${FR24_POWER_TEST_CMD:-systemctl --no-block} reboot      # FR24_POWER_TEST_CMD は試験用
+      ;;
+  esac
+done

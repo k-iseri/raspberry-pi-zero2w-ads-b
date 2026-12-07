@@ -1,0 +1,11 @@
+[Unit]
+Description=Reboot the Pi when "Restart software" is pressed on the fr24feed status page
+After=systemd-journald.service
+
+[Service]
+ExecStart=/usr/local/sbin/fr24-restart-watch
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
